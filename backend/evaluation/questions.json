@@ -1,0 +1,58 @@
+[
+  {
+    "id": 1,
+    "question": "What are the four necessary conditions for deadlock?",
+    "expected_source": "Operating Systems",
+    "topic": "Operating Systems",
+    "keywords": ["deadlock", "mutual exclusion", "hold and wait", "no preemption", "circular wait"]
+  },
+  {
+    "id": 2,
+    "question": "Explain ACID properties in database management systems.",
+    "expected_source": "DBMS",
+    "topic": "Databases",
+    "keywords": ["atomicity", "consistency", "isolation", "durability", "transaction"]
+  },
+  {
+    "id": 3,
+    "question": "How does the TCP 3-way handshake work?",
+    "expected_source": "Computer Networks",
+    "topic": "Networking",
+    "keywords": ["syn", "syn-ack", "ack", "handshake", "connection"]
+  },
+  {
+    "id": 4,
+    "question": "What is the difference between supervised and unsupervised learning?",
+    "expected_source": "Machine Learning",
+    "topic": "Machine Learning",
+    "keywords": ["supervised", "unsupervised", "labeled data", "clustering", "regression"]
+  },
+  {
+    "id": 5,
+    "question": "Explain virtual memory and paging in modern operating systems.",
+    "expected_source": "Operating Systems",
+    "topic": "Operating Systems",
+    "keywords": ["virtual memory", "paging", "page table", "page fault", "mmu"]
+  },
+  {
+    "id": 6,
+    "question": "What are the normal forms (1NF, 2NF, 3NF, BCNF) in database normalization?",
+    "expected_source": "DBMS",
+    "topic": "Databases",
+    "keywords": ["1nf", "2nf", "3nf", "bcnf", "normalization", "functional dependency"]
+  },
+  {
+    "id": 7,
+    "question": "Compare TCP and UDP protocols in the transport layer.",
+    "expected_source": "Computer Networks",
+    "topic": "Networking",
+    "keywords": ["tcp", "udp", "connection-oriented", "connectionless", "reliability"]
+  },
+  {
+    "id": 8,
+    "question": "What is gradient descent and how does learning rate affect convergence?",
+    "expected_source": "Machine Learning",
+    "topic": "Machine Learning",
+    "keywords": ["gradient descent", "learning rate", "loss function", "convergence", "optimization"]
+  }
+]
