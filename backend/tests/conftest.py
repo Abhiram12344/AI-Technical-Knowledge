@@ -1,10 +1,16 @@
+# pyrefly: ignore [missing-import]
 import pytest
+# pyrefly: ignore [missing-import]
 from sqlalchemy import create_engine
+# pyrefly: ignore [missing-import]
 from sqlalchemy.orm import sessionmaker
+# pyrefly: ignore [missing-import]
 from sqlalchemy.pool import StaticPool
+# pyrefly: ignore [missing-import]
 from fastapi.testclient import TestClient
 from app.database.database import Base
 from app.core.dependencies import get_db
+from app.core.traffic import rate_limiter, telemetry
 from app.main import app
 
 # In-memory test SQLite engine with StaticPool
@@ -20,6 +26,8 @@ TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engin
 @pytest.fixture(scope="function")
 def db_session():
     """Creates tables on test database, yields session, then drops tables."""
+    rate_limiter.reset()
+    telemetry.reset()
     Base.metadata.create_all(bind=engine_test)
     db = TestingSessionLocal()
     try:

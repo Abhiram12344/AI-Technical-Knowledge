@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useAIStatus } from '../context/AIStatusContext';
 import api from '../services/api';
 import CitationCard from '../components/CitationCard';
 import {
@@ -21,9 +22,9 @@ import {
   CheckSquare,
   Square,
   BookOpen,
-  Mic,
   Cpu,
-  Lightbulb
+  Cloud,
+  Zap,
 } from 'lucide-react';
 
 const STYLE_METADATA = {
@@ -70,6 +71,7 @@ const AskAI = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { selectedProvider, setSelectedProvider, providers } = useAIStatus();
 
   const [documents, setDocuments] = useState([]);
   const [selectedDocIds, setSelectedDocIds] = useState([]); // empty = All
@@ -83,6 +85,8 @@ const AskAI = () => {
   const [copiedMsgId, setCopiedMsgId] = useState(null);
 
   const messagesEndRef = useRef(null);
+
+  const isOllamaOffline = selectedProvider === 'ollama' && providers?.ollama?.connected === false;
 
   // Fetch documents for the left filter selector
   const fetchDocuments = useCallback(async () => {
@@ -135,6 +139,7 @@ const AskAI = () => {
     if (!queryToSend || isGenerating) return;
 
     const currentActiveStyle = answerStyle;
+    const currentActiveProvider = selectedProvider;
 
     const tempUserMsg = {
       id: Date.now(),
@@ -153,7 +158,8 @@ const AskAI = () => {
         question: queryToSend,
         conversation_id: conversationId,
         selected_document_ids: allDocsSelected ? null : selectedDocIds,
-        answer_style: currentActiveStyle
+        answer_style: currentActiveStyle,
+        provider: currentActiveProvider
       });
 
       const assistantMsg = resp.data;
@@ -161,10 +167,11 @@ const AskAI = () => {
       setMessages(prev => [...prev, assistantMsg]);
     } catch (err) {
       console.error('Ask AI error:', err);
+      const errorDetail = err.response?.data?.detail || "An issue occurred generating the response. Check your AI provider configuration.";
       const errorReply = {
         id: Date.now() + 1,
         role: 'assistant',
-        content: "I encountered an issue generating the response from the local AI. Please check that Ollama is active and try again.",
+        content: `I encountered an issue generating the response from ${currentActiveProvider === 'gemini' ? 'Google Gemini' : 'Local Ollama'}.\n\n${errorDetail}`,
         sources: [],
         latency_seconds: 0,
         model_name: "Error Handler",
@@ -280,6 +287,83 @@ const AskAI = () => {
 
       {/* Main Chat Canvas */}
       <section className="flex-1 bg-surface-container-lowest dark:bg-surface border border-outline-variant/60 dark:border-outline-variant/30 rounded-2xl flex flex-col overflow-hidden shadow-2xs">
+        {/* Top Provider Bar */}
+        <div className="px-4 py-2.5 border-b border-outline-variant/30 bg-surface-container-low/40 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <span className="font-label-caps text-xs font-semibold text-secondary uppercase tracking-wider">
+              LLM Provider:
+            </span>
+            <div className="inline-flex p-1 rounded-xl bg-surface-container dark:bg-surface-container-low border border-outline-variant/40 text-xs font-technical-sm gap-1">
+              <button
+                type="button"
+                onClick={() => setSelectedProvider('ollama')}
+                className={`px-3 py-1 rounded-lg font-medium transition-all flex items-center gap-1.5 ${
+                  selectedProvider === 'ollama'
+                    ? 'bg-surface dark:bg-surface text-primary font-bold shadow-xs border border-primary/20'
+                    : 'text-secondary hover:text-on-surface'
+                }`}
+              >
+                <Cpu className="w-3.5 h-3.5 text-primary" />
+                <span>Local Ollama</span>
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    providers?.ollama?.connected ? 'bg-emerald-500' : 'bg-amber-500'
+                  }`}
+                  title={providers?.ollama?.connected ? 'Ollama Online' : 'Ollama Offline'}
+                />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSelectedProvider('gemini')}
+                className={`px-3 py-1 rounded-lg font-medium transition-all flex items-center gap-1.5 ${
+                  selectedProvider === 'gemini'
+                    ? 'bg-surface dark:bg-surface text-primary font-bold shadow-xs border border-primary/20'
+                    : 'text-secondary hover:text-on-surface'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                <span>Google Gemini</span>
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    providers?.gemini?.connected ? 'bg-emerald-500' : 'bg-secondary'
+                  }`}
+                  title={providers?.gemini?.connected ? 'Gemini Ready' : 'Gemini Configured on Server'}
+                />
+              </button>
+            </div>
+          </div>
+
+          <div className="font-technical-sm text-[11px] text-secondary flex items-center gap-2">
+            <span>Model:</span>
+            <span className="font-medium text-on-surface">
+              {selectedProvider === 'gemini'
+                ? providers?.gemini?.model || 'gemini-1.5-flash'
+                : providers?.ollama?.model || 'llama3.2'}
+            </span>
+          </div>
+        </div>
+
+        {/* Offline Fallback Banner */}
+        {isOllamaOffline && (
+          <div className="mx-4 mt-3 p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl flex items-center justify-between text-xs text-amber-800 dark:text-amber-200 animate-in fade-in duration-150">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>
+                Local Ollama is offline (`http://localhost:11434`). You can switch to Google Gemini for instant cloud inference.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedProvider('gemini')}
+              className="px-3 py-1 bg-primary text-on-primary rounded-lg font-semibold hover:bg-primary/90 transition-all text-xs shrink-0 flex items-center gap-1 shadow-xs"
+            >
+              <Sparkles className="w-3 h-3" />
+              Switch to Gemini
+            </button>
+          </div>
+        )}
+
         {/* Messages Stream */}
         <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-6 custom-scrollbar">
           {messages.length === 0 ? (
@@ -448,7 +532,7 @@ const AskAI = () => {
                             </>
                           )}
                           <span>•</span>
-                          <span>LLM: {msg.model_name || 'llama3.2'}</span>
+                          <span>LLM: {msg.model_name || (selectedProvider === 'gemini' ? 'Google Gemini' : 'llama3.2')}</span>
                         </div>
                       </div>
                     </div>
@@ -472,7 +556,9 @@ const AskAI = () => {
                 <div className="space-y-1 font-technical-sm text-[11px] text-secondary">
                   <p>✓ Matching semantic vectors in FAISS index</p>
                   <p>✓ Grounding passages & citations</p>
-                  <p className="text-primary font-medium animate-pulse">● Running Ollama local LLM inference...</p>
+                  <p className="text-primary font-medium animate-pulse">
+                    ● Running {selectedProvider === 'gemini' ? 'Google Gemini cloud' : 'Ollama local'} LLM inference...
+                  </p>
                 </div>
               </div>
             </div>
@@ -539,7 +625,7 @@ const AskAI = () => {
                   }
                 }}
                 disabled={isGenerating}
-                placeholder={`Ask a question in ${answerStyle} mode...`}
+                placeholder={`Ask a question in ${answerStyle} mode with ${selectedProvider === 'gemini' ? 'Google Gemini' : 'Local Ollama'}...`}
                 rows={3}
                 className="w-full p-3.5 pr-24 bg-surface-container-low dark:bg-surface-container border border-outline-variant/60 dark:border-outline-variant/30 rounded-xl font-body-md text-sm text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary resize-none transition-all placeholder:text-outline disabled:opacity-60"
               />

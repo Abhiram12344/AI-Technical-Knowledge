@@ -1,21 +1,25 @@
+# pyrefly: ignore [missing-import]
 import pytest
+# pyrefly: ignore [missing-import]
 from fastapi.testclient import TestClient
 from app.main import app
 
-def test_health_check(client):
+client = TestClient(app)
+
+def test_health_check():
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["status"] == "healthy"
 
-def test_auth_and_protected_flow(client):
+def test_auth_and_protected_flow():
     # 1. Register test user
-    email = "integration_tester@example.com"
+    email = f"tester_{hash('test')}@example.com"
     reg_resp = client.post("/api/auth/register", json={
         "name": "Integration Tester",
         "email": email,
         "password": "Password123!"
     })
-    assert reg_resp.status_code in [200, 400]
+    assert reg_resp.status_code in [200, 201, 400]
 
     # 2. Login
     login_resp = client.post("/api/auth/login", json={

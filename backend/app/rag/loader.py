@@ -2,8 +2,10 @@ import os
 from pathlib import Path
 from typing import List, Dict, Any
 try:
+    # pyrefly: ignore [missing-import]
     import pymupdf as fitz
 except ImportError:
+    # pyrefly: ignore [missing-import]
     import fitz
 
 class DocumentLoader:

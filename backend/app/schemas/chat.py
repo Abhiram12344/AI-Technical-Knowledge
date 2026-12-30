@@ -15,6 +15,7 @@ class ChatRequest(BaseModel):
     conversation_id: Optional[int] = None
     selected_document_ids: Optional[List[int]] = None  # None or empty = all user documents
     answer_style: str = "Technical"  # "Simple", "Technical", "Interview", "Detailed"
+    provider: Optional[str] = None  # "ollama" or "gemini"
     top_k: Optional[int] = None
     similarity_threshold: Optional[float] = None
 

@@ -1,8 +1,9 @@
 import logging
 import time
-import requests
 from typing import List, Dict, Any, Tuple, Optional
 from app.core.config import settings
+from app.rag.llm_providers import get_llm_provider, OllamaProvider, GeminiProvider
+from app.rag.load_balancer import ai_fair_queue
 
 logger = logging.getLogger(__name__)
 
@@ -97,7 +98,7 @@ STYLE_CONFIGS = {
 }
 
 class AnswerGenerator:
-    """Local LLM generator using Ollama with distinct style personalities."""
+    """Multi-provider LLM generator supporting Ollama (Local) and Google Gemini (Cloud)."""
 
     @staticmethod
     def build_prompt(
@@ -105,7 +106,7 @@ class AnswerGenerator:
         chunks: List[Dict[str, Any]],
         style: str = "Technical"
     ) -> str:
-        """Constructs a strictly grounded, style-specialized prompt for the local LLM."""
+        """Constructs a strictly grounded, style-specialized prompt for the LLM."""
         context_parts = []
         for i, chunk in enumerate(chunks, 1):
             doc_name = chunk.get("document_name", "Document")
@@ -141,39 +142,8 @@ STRUCTURED GROUNDED RESPONSE:"""
 
     @classmethod
     def resolve_installed_model(cls, url: str, preferred_model: str) -> Tuple[Optional[str], List[str]]:
-        """
-        Queries Ollama /api/tags to find matching installed models.
-        Returns (resolved_model_name_or_None, list_of_all_installed_models).
-        """
-        try:
-            resp = requests.get(f"{url.rstrip('/')}/api/tags", timeout=2)
-            if resp.status_code == 200:
-                data = resp.json()
-                installed = [m.get("name", "") for m in data.get("models", [])]
-                if not installed:
-                    return None, []
-
-                # 1. Exact match
-                if preferred_model in installed:
-                    return preferred_model, installed
-
-                # 2. Tag stem match (e.g. 'llama3.2' -> 'llama3.2:latest')
-                pref_stem = preferred_model.split(":")[0].lower()
-                for m in installed:
-                    if m.split(":")[0].lower() == pref_stem:
-                        return m, installed
-
-                # 3. Substring / family match (e.g. 'llama3' -> 'llama3.2:latest')
-                for m in installed:
-                    if pref_stem in m.lower() or m.lower().startswith(pref_stem):
-                        return m, installed
-
-                # 4. Fallback to first available model installed in Ollama
-                return installed[0], installed
-        except Exception as e:
-            logger.debug(f"Ollama tags lookup failed at {url}: {e}")
-            return None, []
-        return None, []
+        """Delegates to OllamaProvider for backwards compatibility."""
+        return OllamaProvider.resolve_installed_model(url, preferred_model)
 
     @classmethod
     def generate_answer(
@@ -181,80 +151,47 @@ STRUCTURED GROUNDED RESPONSE:"""
         question: str,
         chunks: List[Dict[str, Any]],
         style: str = "Technical",
-        ollama_url: str = None,
-        model_name: str = None
+        ollama_url: Optional[str] = None,
+        model_name: Optional[str] = None,
+        provider: Optional[str] = None,
+        user_id: Optional[int] = None,
     ) -> Tuple[str, float, str]:
         """
-        Sends grounded prompt to local Ollama instance with style-specific parameters.
-        Dynamically auto-resolves installed models to prevent 404 model errors.
-        Returns:
-            Tuple of (answer_text, latency_seconds, actual_model_used)
+        Sends grounded prompt to the active LLM provider through the Fair Per-User Round-Robin Queue
+        and load-balanced endpoint/key pool.
         """
-        url = ollama_url or settings.OLLAMA_BASE_URL
-        preferred_model = model_name or settings.OLLAMA_MODEL
         style_key = style if style in STYLE_CONFIGS else "Technical"
         style_config = STYLE_CONFIGS[style_key]
-
         prompt = cls.build_prompt(question, chunks, style_key)
-        start_time = time.time()
 
-        # Resolve installed model from Ollama
-        resolved_model, installed_models = cls.resolve_installed_model(url, preferred_model)
-        target_model = resolved_model or preferred_model
-
-        try:
-            response = requests.post(
-                f"{url.rstrip('/')}/api/generate",
-                json={
-                    "model": target_model,
-                    "prompt": prompt,
-                    "stream": False,
-                    "options": {
-                        "temperature": style_config["temperature"],
-                        "top_p": 0.9,
-                    }
-                },
-                timeout=settings.OLLAMA_TIMEOUT_SECONDS
+        ai_fair_queue.configure(
+            max_concurrent=settings.LLM_MAX_CONCURRENT_REQUESTS,
+            max_queue_size=settings.LLM_QUEUE_MAX_SIZE,
+        )
+        user_key = f"user:{user_id}" if user_id is not None else "anonymous"
+        acquired, reason = ai_fair_queue.acquire(
+            user_key=user_key,
+            timeout_seconds=settings.LLM_QUEUE_TIMEOUT_SECONDS,
+        )
+        if not acquired:
+            return (
+                "The AI assistant is currently handling heavy traffic. "
+                "Your request could not be scheduled in time (" + reason + "). Please retry in a few seconds.",
+                0.0,
+                "Queue Busy",
             )
 
-            latency = round(time.time() - start_time, 2)
-
-            if response.status_code == 200:
-                result = response.json()
-                answer = result.get("response", "").strip()
-                return answer, latency, target_model
-            else:
-                logger.warning(
-                    f"Ollama request for model '{target_model}' returned status {response.status_code}: {response.text}"
-                )
-                # If target model failed and we have other models installed, retry with fallback
-                if installed_models and installed_models[0] != target_model:
-                    fallback_model = installed_models[0]
-                    logger.info(f"Retrying Ollama generation with fallback model '{fallback_model}'...")
-                    retry_resp = requests.post(
-                        f"{url.rstrip('/')}/api/generate",
-                        json={
-                            "model": fallback_model,
-                            "prompt": prompt,
-                            "stream": False,
-                            "options": {
-                                "temperature": style_config["temperature"],
-                                "top_p": 0.9
-                            }
-                        },
-                        timeout=settings.OLLAMA_TIMEOUT_SECONDS
-                    )
-                    latency = round(time.time() - start_time, 2)
-                    if retry_resp.status_code == 200:
-                        ans = retry_resp.json().get("response", "").strip()
-                        return ans, latency, fallback_model
-
-                return cls._fallback_grounded_summary(question, chunks, latency, is_offline=True)
-
-        except Exception as e:
-            latency = round(time.time() - start_time, 2)
-            logger.info(f"Ollama connection attempt notice: {e}. Generating local grounded summary.")
-            return cls._fallback_grounded_summary(question, chunks, latency, is_offline=True)
+        try:
+            llm_provider = get_llm_provider(provider)
+            return llm_provider.generate(
+                prompt=prompt,
+                temperature=style_config["temperature"],
+                top_p=0.9,
+                model_name=model_name,
+                base_url=ollama_url,
+            )
+        finally:
+            ai_fair_queue.release()
 
     @staticmethod
     def _fallback_grounded_summary(
@@ -264,8 +201,7 @@ STRUCTURED GROUNDED RESPONSE:"""
         is_offline: bool = False
     ) -> Tuple[str, float, str]:
         """
-        Generates a direct extractive summary from retrieved chunks when Ollama is offline.
-        Ensures the application remains fully functional for document search & exploration.
+        Generates a direct extractive summary from retrieved chunks when LLM is offline.
         """
         if not chunks:
             return (
@@ -284,10 +220,9 @@ STRUCTURED GROUNDED RESPONSE:"""
         if is_offline:
             offline_notice = (
                 "\n\n> **Local Ollama Notice**: Ollama is currently offline or unreachable at `http://localhost:11434`. "
-                "To enable full generative synthesis, run `ollama serve` and `ollama run llama3.2`."
+                "To enable full generative synthesis, run `ollama serve` and `ollama run llama3.2` or switch to **Google Gemini**."
             )
 
-        # Build clean extractive summary from the top matching technical passages
         answer = (
             f"### Grounded Response from {doc_title} (Page {page_num})\n\n"
             f"{top_chunk.get('content', '').strip()}\n"

@@ -4,8 +4,10 @@ Generates rich technical sample PDFs in data/sample_docs/ for instant RAG testin
 
 from pathlib import Path
 try:
+    # pyrefly: ignore [missing-import]
     import pymupdf as fitz
 except ImportError:
+    # pyrefly: ignore [missing-import]
     import fitz
 
 SAMPLE_DOCS = {

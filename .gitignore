@@ -56,12 +56,21 @@ backend/data/*.db
 backend/data/users/
 *.sqlite
 *.sqlite3
+*.db-wal
+*.db-shm
+*.db-journal
 
 # Environment & Secrets (Keep .env.example)
 .env
+.env.local
+.env.*.local
 backend/.env
+backend/.env.local
+frontend/.env
+frontend/.env.local
 !.env.example
 !backend/.env.example
+!frontend/.env.example
 
 # OS & IDE
 .DS_Store

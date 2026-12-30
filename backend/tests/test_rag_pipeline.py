@@ -1,4 +1,6 @@
+# pyrefly: ignore [missing-import]
 import pytest
+# pyrefly: ignore [missing-import]
 import numpy as np
 from app.rag.chunker import PageAwareChunker
 from app.rag.embeddings import embedding_service

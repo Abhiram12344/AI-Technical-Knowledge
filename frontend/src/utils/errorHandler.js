@@ -8,7 +8,11 @@ export function extractErrorMessage(err, defaultMsg = 'An unexpected error occur
   // 1. Network / Connection errors (Backend offline or unreachable)
   if (!err.response) {
     if (err.message && err.message.toLowerCase().includes('network error')) {
-      return 'Cannot connect to backend server. Please verify the backend is running on http://localhost:8000.';
+      const isProd = typeof window !== 'undefined' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1';
+      if (isProd) {
+        return 'Cannot connect to backend server. Please ensure your Render backend is active and VITE_API_URL is configured in your Vercel project environment variables (Render free tier may take ~30s to wake up on first load).';
+      }
+      return 'Cannot connect to backend server. Please verify the backend server is running.';
     }
     return err.message || 'Cannot reach the server. Please check your network or server status.';
   }

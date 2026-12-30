@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { useAIStatus } from '../context/AIStatusContext';
 import {
   Search,
   Moon,
@@ -10,12 +11,15 @@ import {
   User as UserIcon,
   LogOut,
   Settings as SettingsIcon,
-  Menu
+  Menu,
+  Sparkles,
+  Cpu,
 } from 'lucide-react';
 
 const Topbar = ({ onMenuClick }) => {
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
+  const { selectedProvider, setSelectedProvider, currentProviderStatus } = useAIStatus();
   const location = useLocation();
   const navigate = useNavigate();
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -76,6 +80,27 @@ const Topbar = ({ onMenuClick }) => {
 
       {/* Trailing Action Controls */}
       <div className="flex items-center gap-2 md:gap-3">
+        {/* Provider Quick Badge */}
+        <button
+          onClick={() => setSelectedProvider(selectedProvider === 'gemini' ? 'ollama' : 'gemini')}
+          title={`Active Provider: ${selectedProvider === 'gemini' ? 'Google Gemini' : 'Local Ollama'}. Click to toggle.`}
+          className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container-low dark:bg-surface-container border border-outline-variant/50 text-xs font-technical-sm text-on-surface hover:bg-surface-container-high transition-colors"
+        >
+          {selectedProvider === 'gemini' ? (
+            <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+          ) : (
+            <Cpu className="w-3.5 h-3.5 text-primary" />
+          )}
+          <span className="font-medium">
+            {selectedProvider === 'gemini' ? 'Gemini' : 'Ollama'}
+          </span>
+          <span
+            className={`w-1.5 h-1.5 rounded-full ${
+              currentProviderStatus?.connected ? 'bg-emerald-500' : 'bg-amber-500'
+            }`}
+          />
+        </button>
+
         {/* Theme Toggle */}
         <button
           onClick={toggleTheme}

@@ -9,6 +9,9 @@ from app.database.models import User, Document, DocumentChunk, Message, Conversa
 from app.schemas.dashboard import DashboardStatsResponse
 from app.schemas.document import DocumentResponse
 from app.rag.vector_store import UserVectorStore
+from app.rag.llm_providers import OllamaProvider
+
+_ollama_health = OllamaProvider()
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
 
@@ -52,18 +55,13 @@ def get_dashboard_stats(
         Document.user_id == current_user.id
     ).order_by(Document.created_at.desc()).limit(5).all()
 
-    # 6. Check live Ollama status
+    # 6. Check TTL-cached Ollama status (avoids blocking HTTP calls on every dashboard load)
     user_settings = db.query(UserSettings).filter(UserSettings.user_id == current_user.id).first()
     ollama_url = user_settings.ollama_url if user_settings else settings.OLLAMA_BASE_URL
     model_name = user_settings.ollama_model if user_settings else settings.OLLAMA_MODEL
 
-    ai_status = "Offline"
-    try:
-        resp = requests.get(f"{ollama_url.rstrip('/')}/api/tags", timeout=1.5)
-        if resp.status_code == 200:
-            ai_status = "Online"
-    except Exception:
-        ai_status = "Offline"
+    health = _ollama_health.check_health(base_url=ollama_url, model_name=model_name)
+    ai_status = "Online" if health.get("connected") else "Offline"
 
     return DashboardStatsResponse(
         total_documents=total_docs,

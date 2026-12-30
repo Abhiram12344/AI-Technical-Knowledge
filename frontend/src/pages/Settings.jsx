@@ -1,31 +1,32 @@
 import React, { useState, useEffect } from 'react';
-import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useAIStatus } from '../context/AIStatusContext';
+import AccountSecurityPanel from '../components/AccountSecurityPanel';
 import api from '../services/api';
 import {
   Settings as SettingsIcon,
   Cpu,
+  Sparkles,
   Sliders,
   Sun,
   Moon,
-  User,
   CheckCircle2,
   AlertCircle,
   Loader2,
   RefreshCw,
-  LogOut,
-  Save
+  Save,
+  ShieldCheck,
 } from 'lucide-react';
 
 const Settings = () => {
-  const { user, logout } = useAuth();
-  const { theme, setTheme } = useTheme();
-  const { connected, available_models, refreshStatus } = useAIStatus();
+  const { setTheme } = useTheme();
+  const { available_models, providers, setSelectedProvider, refreshStatus } = useAIStatus();
 
   const [settingsData, setSettingsData] = useState({
+    llm_provider: 'ollama',
     ollama_url: 'http://localhost:11434',
-    ollama_model: 'llama3',
+    ollama_model: 'llama3.2',
+    gemini_model: 'gemini-1.5-flash',
     top_k: 5,
     similarity_threshold: 0.55,
     chunk_size: 800,
@@ -37,6 +38,8 @@ const Settings = () => {
   const [saving, setSaving] = useState(false);
   const [testResult, setTestResult] = useState(null);
   const [testingOllama, setTestingOllama] = useState(false);
+  const [testingGemini, setTestingGemini] = useState(false);
+  const [geminiTestResult, setGeminiTestResult] = useState(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
 
   useEffect(() => {
@@ -60,6 +63,9 @@ const Settings = () => {
       setSaving(true);
       const resp = await api.put('/ai/settings', settingsData);
       setSettingsData(resp.data);
+      if (resp.data.llm_provider) {
+        setSelectedProvider(resp.data.llm_provider);
+      }
       setTheme(settingsData.theme);
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 3000);
@@ -72,12 +78,16 @@ const Settings = () => {
     }
   };
 
-  const handleTestConnection = async () => {
+  const handleTestOllamaConnection = async () => {
     try {
       setTestingOllama(true);
       setTestResult(null);
       const resp = await api.get('/ai/status');
-      setTestResult(resp.data);
+      const ollamaData = resp.data.providers?.ollama || {
+        connected: resp.data.connected,
+        error: resp.data.error
+      };
+      setTestResult(ollamaData);
       refreshStatus();
     } catch (err) {
       setTestResult({
@@ -86,6 +96,27 @@ const Settings = () => {
       });
     } finally {
       setTestingOllama(false);
+    }
+  };
+
+  const handleTestGeminiConnection = async () => {
+    try {
+      setTestingGemini(true);
+      setGeminiTestResult(null);
+      const resp = await api.get('/ai/status');
+      const geminiData = resp.data.providers?.gemini || {
+        connected: false,
+        error: 'Gemini status unavailable'
+      };
+      setGeminiTestResult(geminiData);
+      refreshStatus();
+    } catch (err) {
+      setGeminiTestResult({
+        connected: false,
+        error: 'Could not reach backend AI status endpoint.'
+      });
+    } finally {
+      setTestingGemini(false);
     }
   };
 
@@ -107,12 +138,169 @@ const Settings = () => {
           Settings & AI Configuration
         </h2>
         <p className="font-body-md text-sm text-secondary mt-0.5">
-          Configure local Ollama LLM runtime, FAISS retrieval thresholds, and workspace appearance.
+          Configure local Ollama, Google Gemini cloud LLM, FAISS retrieval thresholds, and workspace appearance.
         </p>
       </div>
 
       <form onSubmit={handleSaveSettings} className="space-y-6">
-        {/* Section 1: AI Model & Ollama Runtime */}
+        {/* Section 1: Active LLM Provider Selection */}
+        <div className="bg-surface-container-lowest dark:bg-surface border border-outline-variant/60 dark:border-outline-variant/30 rounded-2xl p-6 shadow-2xs space-y-4">
+          <div className="border-b border-outline-variant/30 pb-3">
+            <h3 className="font-headline-md text-base font-semibold text-on-surface flex items-center gap-2">
+              <Sparkles className="w-5 h-5 text-primary" />
+              Default LLM Provider
+            </h3>
+            <p className="font-body-sm text-xs text-secondary mt-0.5">
+              Select which AI engine executes RAG synthesis by default.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {/* Ollama Card Option */}
+            <button
+              type="button"
+              onClick={() => setSettingsData({ ...settingsData, llm_provider: 'ollama' })}
+              className={`p-4 rounded-xl border text-left transition-all ${
+                settingsData.llm_provider === 'ollama'
+                  ? 'bg-primary/10 border-primary shadow-xs'
+                  : 'bg-surface-container-low dark:bg-surface-container border-outline-variant/40 hover:bg-surface-container-high'
+              }`}
+            >
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="font-headline-md text-sm font-bold text-on-surface flex items-center gap-2">
+                  <Cpu className="w-4 h-4 text-primary" />
+                  Local Ollama (Offline)
+                </span>
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    providers?.ollama?.connected ? 'bg-emerald-500' : 'bg-amber-500'
+                  }`}
+                />
+              </div>
+              <p className="font-body-sm text-xs text-secondary">
+                100% private, zero API cost local inference. Recommended for local development.
+              </p>
+            </button>
+
+            {/* Google Gemini Card Option */}
+            <button
+              type="button"
+              onClick={() => setSettingsData({ ...settingsData, llm_provider: 'gemini' })}
+              className={`p-4 rounded-xl border text-left transition-all ${
+                settingsData.llm_provider === 'gemini'
+                  ? 'bg-primary/10 border-primary shadow-xs'
+                  : 'bg-surface-container-low dark:bg-surface-container border-outline-variant/40 hover:bg-surface-container-high'
+              }`}
+            >
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="font-headline-md text-sm font-bold text-on-surface flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-amber-500" />
+                  Google Gemini (Cloud)
+                </span>
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    providers?.gemini?.connected ? 'bg-emerald-500' : 'bg-secondary'
+                  }`}
+                />
+              </div>
+              <p className="font-body-sm text-xs text-secondary">
+                Fast, highly accurate cloud LLM via Google AI. Used for production deployment on Render & Vercel.
+              </p>
+            </button>
+          </div>
+        </div>
+
+        {/* Section 2: Google Gemini Cloud Configuration */}
+        <div className="bg-surface-container-lowest dark:bg-surface border border-outline-variant/60 dark:border-outline-variant/30 rounded-2xl p-6 shadow-2xs space-y-4">
+          <div className="flex items-center justify-between border-b border-outline-variant/30 pb-3">
+            <h3 className="font-headline-md text-base font-semibold text-on-surface flex items-center gap-2">
+              <Sparkles className="w-5 h-5 text-amber-500" />
+              Google Gemini Cloud LLM
+            </h3>
+            <div className="flex items-center gap-2">
+              <span
+                className={`w-2.5 h-2.5 rounded-full ${
+                  providers?.gemini?.connected ? 'bg-emerald-500 animate-pulse' : 'bg-secondary'
+                }`}
+              />
+              <span className="font-technical-sm text-xs font-semibold text-on-surface">
+                {providers?.gemini?.connected ? 'Ready' : (providers?.gemini?.status_text || 'Configured via Env')}
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {/* Gemini Model */}
+            <div>
+              <label className="block font-label-caps text-xs font-semibold text-secondary uppercase tracking-wider mb-1.5">
+                Gemini Model
+              </label>
+              <select
+                value={settingsData.gemini_model || 'gemini-1.5-flash'}
+                onChange={(e) =>
+                  setSettingsData({ ...settingsData, gemini_model: e.target.value })
+                }
+                className="w-full px-3.5 py-2 border border-outline-variant/60 dark:border-outline-variant/30 rounded-xl bg-surface-container-low dark:bg-surface-container font-technical-sm text-xs text-on-surface focus:outline-none focus:border-primary"
+              >
+                <option value="gemini-3.6-flash">gemini-3.6-flash (Fast & Recommended)</option>
+                <option value="gemini-3.7-flash">gemini-3.7-flash (Latest Flash)</option>
+                <option value="gemini-flash-latest">gemini-flash-latest</option>
+                <option value="gemini-2.5-pro">gemini-2.5-pro (High Reasoning)</option>
+                <option value="gemini-1.5-flash">gemini-1.5-flash</option>
+                <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+                <option value="gemini-1.5-pro">gemini-1.5-pro</option>
+              </select>
+            </div>
+
+            {/* API Key Security Notice */}
+            <div className="p-3 bg-surface-container-low dark:bg-surface-container border border-outline-variant/40 rounded-xl flex items-start gap-2.5 text-xs text-secondary font-technical-sm">
+              <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-semibold text-on-surface block">Server-Side Key Protection</span>
+                <span>`GEMINI_API_KEY` is loaded securely on the backend server and never exposed to the browser.</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Test Gemini Connection Button */}
+          <div className="flex items-center gap-3 pt-2">
+            <button
+              type="button"
+              onClick={handleTestGeminiConnection}
+              disabled={testingGemini}
+              className="px-4 py-2 border border-outline-variant/60 rounded-xl text-xs font-technical-sm font-medium text-secondary hover:text-on-surface hover:bg-surface-container transition-colors flex items-center gap-1.5"
+            >
+              {testingGemini ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="w-3.5 h-3.5" />
+              )}
+              <span>Verify Gemini API Status</span>
+            </button>
+
+            {geminiTestResult && (
+              <span
+                className={`font-technical-sm text-xs flex items-center gap-1 ${
+                  geminiTestResult.connected ? 'text-emerald-600' : 'text-amber-600'
+                }`}
+              >
+                {geminiTestResult.connected ? (
+                  <>
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    Gemini API verified and ready for cloud generation!
+                  </>
+                ) : (
+                  <>
+                    <AlertCircle className="w-3.5 h-3.5" />
+                    {geminiTestResult.error || 'Gemini unconfigured.'}
+                  </>
+                )}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Section 3: AI Model & Ollama Runtime */}
         <div className="bg-surface-container-lowest dark:bg-surface border border-outline-variant/60 dark:border-outline-variant/30 rounded-2xl p-6 shadow-2xs space-y-4">
           <div className="flex items-center justify-between border-b border-outline-variant/30 pb-3">
             <h3 className="font-headline-md text-base font-semibold text-on-surface flex items-center gap-2">
@@ -122,11 +310,11 @@ const Settings = () => {
             <div className="flex items-center gap-2">
               <span
                 className={`w-2.5 h-2.5 rounded-full ${
-                  connected ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
+                  providers?.ollama?.connected ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
                 }`}
               />
               <span className="font-technical-sm text-xs font-semibold text-on-surface">
-                {connected ? 'Connected' : 'Offline'}
+                {providers?.ollama?.connected ? 'Connected' : 'Offline'}
               </span>
             </div>
           </div>
@@ -182,7 +370,7 @@ const Settings = () => {
           <div className="flex items-center gap-3 pt-2">
             <button
               type="button"
-              onClick={handleTestConnection}
+              onClick={handleTestOllamaConnection}
               disabled={testingOllama}
               className="px-4 py-2 border border-outline-variant/60 rounded-xl text-xs font-technical-sm font-medium text-secondary hover:text-on-surface hover:bg-surface-container transition-colors flex items-center gap-1.5"
             >
@@ -216,7 +404,7 @@ const Settings = () => {
           </div>
         </div>
 
-        {/* Section 2: Retrieval Parameters */}
+        {/* Section 4: Retrieval Parameters */}
         <div className="bg-surface-container-lowest dark:bg-surface border border-outline-variant/60 dark:border-outline-variant/30 rounded-2xl p-6 shadow-2xs space-y-5">
           <div className="border-b border-outline-variant/30 pb-3">
             <h3 className="font-headline-md text-base font-semibold text-on-surface flex items-center gap-2">
@@ -316,7 +504,7 @@ const Settings = () => {
           </div>
         </div>
 
-        {/* Section 3: Appearance */}
+        {/* Section 5: Appearance */}
         <div className="bg-surface-container-lowest dark:bg-surface border border-outline-variant/60 dark:border-outline-variant/30 rounded-2xl p-6 shadow-2xs space-y-4">
           <div className="border-b border-outline-variant/30 pb-3">
             <h3 className="font-headline-md text-base font-semibold text-on-surface flex items-center gap-2">
@@ -354,35 +542,6 @@ const Settings = () => {
           </div>
         </div>
 
-        {/* Section 4: Account & Profile */}
-        <div className="bg-surface-container-lowest dark:bg-surface border border-outline-variant/60 dark:border-outline-variant/30 rounded-2xl p-6 shadow-2xs space-y-4">
-          <div className="border-b border-outline-variant/30 pb-3 flex justify-between items-center">
-            <h3 className="font-headline-md text-base font-semibold text-on-surface flex items-center gap-2">
-              <User className="w-5 h-5 text-primary" />
-              Account Profile
-            </h3>
-            <button
-              type="button"
-              onClick={logout}
-              className="text-xs text-error hover:underline flex items-center gap-1 font-medium"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Log out</span>
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 font-technical-sm text-xs">
-            <div>
-              <span className="text-secondary block mb-1">User Name</span>
-              <span className="font-medium text-on-surface">{user?.name || 'Engineer'}</span>
-            </div>
-            <div>
-              <span className="text-secondary block mb-1">Email Address</span>
-              <span className="font-medium text-on-surface">{user?.email || 'N/A'}</span>
-            </div>
-          </div>
-        </div>
-
         {/* Save Bar */}
         <div className="flex items-center justify-end gap-3 pt-2">
           {saveSuccess && (
@@ -405,6 +564,9 @@ const Settings = () => {
           </button>
         </div>
       </form>
+
+      {/* Section 6: Account Profile, Password, Active Sessions & Audit Log */}
+      <AccountSecurityPanel />
     </div>
   );
 };
