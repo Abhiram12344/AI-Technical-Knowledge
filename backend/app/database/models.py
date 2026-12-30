@@ -176,7 +176,7 @@ class UserSettings(Base):
     ollama_model = Column(String(100), default="llama3.2")
     gemini_model = Column(String(100), default="gemini-1.5-flash")
     top_k = Column(Integer, default=5)
-    similarity_threshold = Column(Float, default=0.55)
+    similarity_threshold = Column(Float, default=0.35)
     chunk_size = Column(Integer, default=800)
     chunk_overlap = Column(Integer, default=100)
     theme = Column(String(20), default="light")

@@ -89,7 +89,7 @@ class Settings(BaseSettings):
 
     # RAG Configuration
     DEFAULT_TOP_K: int = 5
-    DEFAULT_SIMILARITY_THRESHOLD: float = 0.55
+    DEFAULT_SIMILARITY_THRESHOLD: float = 0.35
     DEFAULT_CHUNK_SIZE: int = 800
     DEFAULT_CHUNK_OVERLAP: int = 100
     MAX_UPLOAD_SIZE_MB: int = 50
