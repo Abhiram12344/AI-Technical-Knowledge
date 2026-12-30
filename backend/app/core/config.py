@@ -1,5 +1,6 @@
 import logging
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -102,9 +103,24 @@ class Settings(BaseSettings):
     def normalize_database_url(cls, value: str) -> str:
         if isinstance(value, str):
             trimmed = value.strip()
+            # Guard against accidental copy-paste of 'DATABASE_URL=' prefix or surrounding quotes
+            if trimmed.startswith("DATABASE_URL="):
+                trimmed = trimmed[len("DATABASE_URL="):].strip()
+            if (trimmed.startswith('"') and trimmed.endswith('"')) or (
+                trimmed.startswith("'") and trimmed.endswith("'")
+            ):
+                trimmed = trimmed[1:-1].strip()
             # Render, Heroku, and some Postgres providers emit postgres:// which SQLAlchemy 2.0 rejects
             if trimmed.startswith("postgres://"):
-                return "postgresql://" + trimmed[len("postgres://"):]
+                trimmed = "postgresql://" + trimmed[len("postgres://"):]
+            # Strip channel_binding query param which causes psycopg2-binary OperationalError on Neon URLs
+            if trimmed.startswith("postgresql") and "channel_binding=" in trimmed:
+                parts = urlsplit(trimmed)
+                filtered_qs = [
+                    (k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True)
+                    if k.lower() != "channel_binding"
+                ]
+                trimmed = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(filtered_qs), parts.fragment))
             return trimmed
         return value
 

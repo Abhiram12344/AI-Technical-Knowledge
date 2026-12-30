@@ -186,3 +186,12 @@ def test_health_endpoint_reports_database(client):
     assert data["status"] == "healthy"
     assert data["database"]["connected"] is True
     assert "dialect" in data["database"]
+
+
+def test_neon_database_url_normalization():
+    from app.core.config import Settings
+
+    raw = 'DATABASE_URL="postgres://user:pass@ep-demo.aws.neon.tech/neondb?sslmode=require&channel_binding=require"'
+    normalized = Settings.normalize_database_url(raw)
+    assert normalized == "postgresql://user:pass@ep-demo.aws.neon.tech/neondb?sslmode=require"
+
