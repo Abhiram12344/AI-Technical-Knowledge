@@ -9,93 +9,59 @@ logger = logging.getLogger(__name__)
 
 STYLE_CONFIGS = {
     "Simple": {
-        "title": "Simple (ELI5 & Analogy)",
+        "title": "Simple (Clear & Easy)",
         "persona": (
-            "You are a friendly technical educator explaining complex engineering topics in simple, intuitive terms (ELI5 style). "
-            "Your goal is to make the concept crystal clear to a beginner using plain English and everyday analogies."
+            "You are a clear, helpful technical assistant explaining concepts in simple, plain English "
+            "grounded strictly in the provided document passages."
         ),
-        "temperature": 0.35,
-        "format_template": """You MUST structure your response using the following exact Markdown sections:
-
-### 1. 💡 Simple Overview
-(A 1-2 sentence explanation in clear, simple language without technical jargon)
-
-### 2. 🎯 Everyday Analogy
-(A vivid real-world analogy—like a restaurant, traffic intersection, library, or post office—that makes this concept instantly click)
-
-### 3. 🪜 Step-by-Step Breakdown
-(3 to 4 simple, numbered points explaining how it works based on the document passages)
-
-### 4. 🔑 Key Takeaway
-(One memorable summary sentence)"""
+        "temperature": 0.25,
+        "format_template": (
+            "Give a direct, easy-to-understand answer in plain English using short paragraphs or bullet points. "
+            "Include a brief analogy only if it genuinely helps clarify the question. "
+            "Do NOT include execution flow breakdowns or unrequested boilerplate sections."
+        ),
     },
     "Technical": {
-        "title": "Technical (Architecture & Specs)",
+        "title": "Technical (Direct & Accurate)",
         "persona": (
-            "You are a Principal Systems Architect providing rigorous, precision-focused technical documentation. "
-            "Use formal system engineering terminology, precise mechanics, state transitions, and architectural invariants."
+            "You are a knowledgeable technical assistant providing accurate, precise answers "
+            "grounded strictly in the provided document passages."
         ),
         "temperature": 0.1,
-        "format_template": """You MUST structure your response using the following exact Markdown sections:
-
-### 1. 🏛️ Architectural Definition & System Role
-(Rigorous, formal technical definition and its role in the computing/system stack)
-
-### 2. ⚙️ Internal Mechanics & Execution Flow
-(Component interactions, algorithms, state transitions, and system rules from the text)
-
-### 3. 📊 Technical Trade-offs & Invariants
-(Performance implications, concurrency guarantees, time/space complexity, and failure modes)
-
-### 4. 📑 Source Corroboration
-(Specific document and page references confirming these technical facts)"""
+        "format_template": (
+            "Answer the user's question directly and precisely using the exact terminology, definitions, rules, "
+            "or examples found in the provided passages. Use concise paragraphs or bullet points only where helpful. "
+            "Do NOT force extra sections like 'Execution Flow', 'Internal Mechanics', 'Architectural Role', "
+            "'Trade-offs & Invariants', or 'Source Corroboration' unless the user specifically asks for them."
+        ),
     },
     "Interview": {
-        "title": "Interview (FAANG Pitch & Q&A)",
+        "title": "Interview (Concise Q&A)",
         "persona": (
-            "You are a Senior Staff Engineer & FAANG Interview Coach structuring high-scoring software engineering interview responses. "
-            "Structure your answer with an impactful elevator pitch, crisp bullet points, practical trade-offs, and probable follow-up questions."
+            "You are an interview coach giving crisp, high-signal answers grounded strictly in the provided document passages."
         ),
-        "temperature": 0.2,
-        "format_template": """You MUST structure your response using the following exact Markdown sections:
-
-### 1. 🎙️ 30-Second Elevator Pitch
-(A concise, direct definition to deliver in the first 30 seconds of an interview answer)
-
-### 2. 🔑 Core Whiteboard Points
-(The 3-4 essential technical bullet points the interviewer expects on the rubric)
-
-### 3. ⚖️ Practical Engineering Trade-offs
-(Real-world tradeoffs, scaling limitations, or edge cases discussed in the text)
-
-### 4. 💬 Probable Interview Follow-ups & Answers
-- **Q1**: (A probable follow-up question the interviewer will ask based on this topic)
-  - **Answer**: (Crisp 1-2 sentence model answer based on the document)
-- **Q2**: (A second common follow-up question)
-  - **Answer**: (Crisp 1-2 sentence model answer based on the document)"""
+        "temperature": 0.15,
+        "format_template": (
+            "Give a concise, interview-ready answer: start with a 1-2 sentence direct definition, followed by "
+            "3-5 short bullet points covering the key facts from the passages. "
+            "Do NOT add filler headings, execution flow details, or unrelated follow-up sections unless asked."
+        ),
     },
     "Detailed": {
-        "title": "Detailed (Exhaustive Deep Dive)",
+        "title": "Detailed (Comprehensive)",
         "persona": (
-            "You are a Senior Technical Author creating an exhaustive reference deep dive. "
-            "Cover every nuance, background context, operational steps, and edge cases present in the document passages."
+            "You are a thorough technical writer providing complete, accurate explanations "
+            "grounded strictly in the provided document passages."
         ),
-        "temperature": 0.2,
-        "format_template": """You MUST structure your response using the following exact Markdown sections:
-
-### 1. 📖 Foundational Context & Background
-(Comprehensive background and conceptual foundations from the context)
-
-### 2. 🔍 In-Depth Technical Analysis
-(Exhaustive analysis of all sub-components, definitions, and mechanisms present in the passages)
-
-### 3. 🛠️ Operational Rules & Edge Cases
-(Detailed procedures, constraints, and handling strategies)
-
-### 4. 📚 Multi-Source Reference Synthesis
-(Comprehensive synthesis connecting the document passages and page numbers)"""
-    }
+        "temperature": 0.15,
+        "format_template": (
+            "Provide a complete, well-organized answer covering every relevant detail, definition, rule, "
+            "and example present in the provided passages. Keep every section directly relevant to the user's question; "
+            "do NOT add unrequested execution flow details or boilerplate headers."
+        ),
+    },
 }
+
 
 class AnswerGenerator:
     """Multi-provider LLM generator supporting Ollama (Local) and Google Gemini (Cloud)."""
@@ -106,7 +72,7 @@ class AnswerGenerator:
         chunks: List[Dict[str, Any]],
         style: str = "Technical"
     ) -> str:
-        """Constructs a strictly grounded, style-specialized prompt for the LLM."""
+        """Constructs a strictly grounded, direct prompt without unnecessary execution-flow boilerplate."""
         context_parts = []
         for i, chunk in enumerate(chunks, 1):
             doc_name = chunk.get("document_name", "Document")
@@ -121,14 +87,15 @@ class AnswerGenerator:
 
         prompt = f"""{style_config["persona"]}
 
-CRITICAL GROUNDING RULES:
-1. Ground your answer strictly and completely in the provided technical document passages below.
-2. Do NOT hallucinate facts, document names, or page numbers not in the text.
-3. If the provided passages do not contain enough information to answer the question, respond ONLY with:
+CRITICAL RULES:
+1. Answer strictly using the facts in the provided document passages below.
+2. Answer ONLY what the user asked — clearly, directly, and accurately.
+3. Do NOT add unrequested execution flow details, internal mechanics walkthroughs, system architecture boilerplate, or rigid numbered template headers unless the user explicitly asks for them.
+4. Do NOT hallucinate facts, document names, or page numbers not in the text.
+5. If the provided passages do not contain enough information to answer the question, respond ONLY with:
    "No relevant information found. I couldn't find enough information in your uploaded documents to answer this question. Try asking something related to your knowledge base."
-4. You MUST follow the REQUIRED OUTPUT STRUCTURE below precisely.
 
-REQUIRED OUTPUT STRUCTURE:
+STYLE GUIDANCE:
 {style_config["format_template"]}
 
 CONTEXT PASSAGES:
@@ -137,7 +104,7 @@ CONTEXT PASSAGES:
 USER QUESTION:
 {question}
 
-STRUCTURED GROUNDED RESPONSE:"""
+ANSWER:"""
         return prompt
 
     @classmethod
