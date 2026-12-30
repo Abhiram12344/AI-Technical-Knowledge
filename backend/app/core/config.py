@@ -81,9 +81,11 @@ class Settings(BaseSettings):
     FRONTEND_URL: str = "http://localhost:5173"
     ALLOWED_ORIGINS: str = ""
 
-    # Local Embeddings
+    # Embeddings ('auto' uses lightweight 384-dim vectors on Render 512MB free tier to prevent OOM)
     EMBEDDING_MODEL_NAME: str = "all-MiniLM-L6-v2"
     EMBEDDING_DIMENSION: int = 384
+    EMBEDDING_BACKEND: str = "auto"  # auto | local | lightweight
+    EMBEDDING_BATCH_SIZE: int = 16
 
     # RAG Configuration
     DEFAULT_TOP_K: int = 5

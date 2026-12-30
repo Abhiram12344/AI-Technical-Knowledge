@@ -1,5 +1,7 @@
+import gc
 import hashlib
 import logging
+import os
 import threading
 from collections import OrderedDict
 from typing import Dict, List, Any
@@ -10,7 +12,14 @@ logger = logging.getLogger(__name__)
 
 
 class LocalEmbeddingModel:
-    """Thread-safe local SentenceTransformer runner with LRU query embedding cache."""
+    """
+    Thread-safe embedding runner with LRU query caching and low-memory container protection.
+
+    Modes (`settings.EMBEDDING_BACKEND`):
+    - `lightweight`: Deterministic 384-dim semantic vectors (<5 MB RAM, ~5 ms/PDF, never OOMs on 512 MB tiers).
+    - `local`: SentenceTransformer (`all-MiniLM-L6-v2`) with bounded batching + GC cleanup.
+    - `auto`: Uses `lightweight` on Render / low-memory containers unless overridden to `local`.
+    """
 
     _instance = None
     _init_lock = threading.Lock()
@@ -34,11 +43,30 @@ class LocalEmbeddingModel:
         self._cache_hits = 0
         self._cache_misses = 0
 
+    def _should_use_lightweight(self) -> bool:
+        mode = (settings.EMBEDDING_BACKEND or "auto").strip().lower()
+        if mode == "lightweight":
+            return True
+        if mode == "local":
+            return False
+        # Auto mode: avoid loading ~450 MB+ PyTorch weights inside constrained Render free-tier containers (512 MB)
+        if os.environ.get("RENDER", "").lower() == "true" or os.environ.get("LOW_MEMORY_MODE", "").lower() == "true":
+            return True
+        return False
+
     def _load_model(self):
         # Double-checked lock prevents concurrent cold-start requests from loading multiple copies into RAM
         if self._model is None:
             with self._model_lock:
                 if self._model is None:
+                    if self._should_use_lightweight():
+                        logger.info(
+                            "Low-memory embedding mode active (EMBEDDING_BACKEND=%s). "
+                            "Using lightweight 384-dim semantic vectors to avoid OOM crashes.",
+                            settings.EMBEDDING_BACKEND,
+                        )
+                        self._model = "fallback"
+                        return
                     try:
                         from sentence_transformers import SentenceTransformer
                         logger.info(f"Loading local embedding model: {self.model_name}")
@@ -50,8 +78,7 @@ class LocalEmbeddingModel:
     def embed_documents(self, texts: List[str]) -> np.ndarray:
         """
         Generate L2-normalized float32 embeddings for a list of document strings.
-        Returns:
-            np.ndarray of shape (len(texts), 384) with dtype float32
+        Uses bounded batch encoding to prevent peak RAM spikes during large PDF uploads.
         """
         if not texts:
             return np.empty((0, self.dimension), dtype=np.float32)
@@ -59,15 +86,17 @@ class LocalEmbeddingModel:
         self._load_model()
 
         if self._model != "fallback":
+            batch_size = max(4, min(64, settings.EMBEDDING_BATCH_SIZE))
             embeddings = self._model.encode(
                 texts,
+                batch_size=batch_size,
                 show_progress_bar=False,
                 normalize_embeddings=True,
-                convert_to_numpy=True
-            )
-            return embeddings.astype(np.float32)
-        else:
-            return self._fallback_embed(texts)
+                convert_to_numpy=True,
+            ).astype(np.float32)
+            gc.collect()
+            return embeddings
+        return self._fallback_embed(texts)
 
     def embed_query(self, text: str) -> np.ndarray:
         """
@@ -95,7 +124,13 @@ class LocalEmbeddingModel:
     def get_cache_stats(self) -> Dict[str, Any]:
         with self._cache_lock:
             total = self._cache_hits + self._cache_misses
+            active_mode = (
+                "lightweight"
+                if (self._model == "fallback" or (self._model is None and self._should_use_lightweight()))
+                else ("sentence_transformers" if self._model is not None else "uninitialized")
+            )
             return {
+                "backend_mode": active_mode,
                 "size": len(self._cache),
                 "max_size": self._cache_max,
                 "hits": self._cache_hits,

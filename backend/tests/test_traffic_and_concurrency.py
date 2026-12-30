@@ -162,3 +162,14 @@ def test_chat_history_aggregate_no_n_plus_1(client, monkeypatch):
     for item in items:
         assert item["message_count"] == 2
         assert item["last_message_preview"] is not None
+
+
+def test_embedding_auto_uses_lightweight_on_render(monkeypatch):
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.setattr(settings, "EMBEDDING_BACKEND", "auto")
+    monkeypatch.setattr(embedding_service, "_model", None)
+
+    vecs = embedding_service.embed_documents(["Render free tier safe 384-dim embedding test"])
+    assert vecs.shape == (1, 384)
+    assert embedding_service._model == "fallback"
+    assert embedding_service.get_cache_stats()["backend_mode"] == "lightweight"

@@ -29,9 +29,10 @@ const SUGGESTED_PROMPTS = [
 
 const Dashboard = () => {
   const { user } = useAuth();
-  const { connected, current_model } = useAIStatus();
+  const { selectedProvider, currentProviderStatus } = useAIStatus();
   const { openUploadModal } = useOutletContext();
   const navigate = useNavigate();
+  const isGemini = selectedProvider === 'gemini';
 
   const [stats, setStats] = useState({
     total_documents: 0,
@@ -180,23 +181,23 @@ const Dashboard = () => {
             <div className="flex items-center gap-2">
               <span
                 className={`w-2.5 h-2.5 rounded-full ${
-                  connected || stats.ai_status === 'Online'
+                  currentProviderStatus?.connected || (!isGemini && stats.ai_status === 'Online')
                     ? 'bg-emerald-500 animate-pulse shadow-[0_0_8px_rgba(16,185,129,0.6)]'
                     : 'bg-amber-500'
                 }`}
               />
               <span className="font-headline-md text-xl font-semibold text-on-surface">
-                {connected || stats.ai_status === 'Online' ? 'Online' : 'Offline'}
+                {currentProviderStatus?.connected || (!isGemini && stats.ai_status === 'Online') ? 'Online' : 'Offline'}
               </span>
             </div>
             <span className="font-technical-sm text-xs text-secondary bg-surface-container-highest/60 dark:bg-surface/50 px-2 py-0.5 rounded inline-block w-fit border border-outline-variant/30">
-              Model: Ollama ({stats.ai_model || current_model || 'llama3'})
+              Model: {isGemini ? 'Gemini' : 'Ollama'} ({currentProviderStatus?.model || (isGemini ? 'gemini-1.5-flash' : stats.ai_model || 'llama3.2')})
             </span>
           </div>
           <p className="text-[11px] text-on-surface-variant font-technical-sm">
-            {connected || stats.ai_status === 'Online'
-              ? 'Local LLM inference active'
-              : 'Start Ollama via `ollama serve`'}
+            {currentProviderStatus?.connected || (!isGemini && stats.ai_status === 'Online')
+              ? (isGemini ? 'Google Gemini cloud inference ready' : 'Local LLM inference active')
+              : (isGemini ? 'Set GEMINI_API_KEY in backend env' : 'Start Ollama via `ollama serve`')}
           </p>
         </div>
       </div>
