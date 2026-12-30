@@ -8,40 +8,65 @@ from app.core.config import settings
 
 logger = logging.getLogger("app.database")
 
-is_sqlite = settings.DATABASE_URL.startswith("sqlite")
+DEFAULT_SQLITE_URL = "sqlite:///./data/app.db"
 
-# If SQLite, ensure parent directory exists
-if is_sqlite:
-    db_file_part = settings.DATABASE_URL.replace("sqlite:///", "").split("?")[0]
+
+def _build_sqlite_engine(url: str) -> Engine:
+    db_file_part = url.replace("sqlite:///", "").split("?")[0]
     if db_file_part and db_file_part != ":memory:":
         db_path = Path(db_file_part).resolve()
         db_path.parent.mkdir(parents=True, exist_ok=True)
+    kwargs: Dict[str, Any] = {
+        "echo": False,
+        "pool_pre_ping": True,
+        "connect_args": {"check_same_thread": False, "timeout": 15},
+    }
+    if ":memory:" not in url:
+        kwargs["pool_size"] = max(5, settings.DB_POOL_SIZE)
+        kwargs["max_overflow"] = max(5, settings.DB_MAX_OVERFLOW)
+        kwargs["pool_timeout"] = max(5, settings.DB_POOL_TIMEOUT_SECONDS)
+    return create_engine(url, **kwargs)
 
-engine_kwargs: Dict[str, Any] = {
-    "echo": False,
-    "pool_pre_ping": True,
-}
 
-if is_sqlite:
-    engine_kwargs["connect_args"] = {"check_same_thread": False, "timeout": 15}
-    if ":memory:" not in settings.DATABASE_URL:
-        engine_kwargs["pool_size"] = max(5, settings.DB_POOL_SIZE)
-        engine_kwargs["max_overflow"] = max(5, settings.DB_MAX_OVERFLOW)
-        engine_kwargs["pool_timeout"] = max(5, settings.DB_POOL_TIMEOUT_SECONDS)
-else:
-    # Tuned connection pool for high-concurrency cloud PostgreSQL (Render, Neon, Supabase, RDS)
-    engine_kwargs["pool_size"] = max(5, settings.DB_POOL_SIZE)
-    engine_kwargs["max_overflow"] = max(5, settings.DB_MAX_OVERFLOW)
-    engine_kwargs["pool_timeout"] = max(5, settings.DB_POOL_TIMEOUT_SECONDS)
-    engine_kwargs["pool_recycle"] = max(300, settings.DB_POOL_RECYCLE_SECONDS)
+def _create_resilient_engine():
+    """
+    Create the SQLAlchemy engine.
+    Defaults to SQLite. If an external DATABASE_URL is configured but unreachable/invalid,
+    automatically fall back to local SQLite so deployments never crash on startup.
+    """
+    url = settings.DATABASE_URL or DEFAULT_SQLITE_URL
+    if url.startswith("sqlite"):
+        return _build_sqlite_engine(url), True
 
-engine = create_engine(settings.DATABASE_URL, **engine_kwargs)
+    try:
+        pg_engine = create_engine(
+            url,
+            echo=False,
+            pool_pre_ping=True,
+            pool_size=max(5, settings.DB_POOL_SIZE),
+            max_overflow=max(5, settings.DB_MAX_OVERFLOW),
+            pool_timeout=max(5, settings.DB_POOL_TIMEOUT_SECONDS),
+            pool_recycle=max(300, settings.DB_POOL_RECYCLE_SECONDS),
+            connect_args={"connect_timeout": 5},
+        )
+        with pg_engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        return pg_engine, False
+    except Exception as exc:
+        logger.warning(
+            f"External DATABASE_URL unreachable ({type(exc).__name__}). "
+            f"Falling back to local SQLite ({DEFAULT_SQLITE_URL}) so the service starts cleanly."
+        )
+        return _build_sqlite_engine(DEFAULT_SQLITE_URL), True
+
+
+engine, is_sqlite = _create_resilient_engine()
 
 
 # Enable Foreign Key enforcement + WAL concurrency mode for SQLite
 @event.listens_for(Engine, "connect")
 def set_sqlite_pragma(dbapi_connection, connection_record):
-    if is_sqlite:
+    if dbapi_connection.__class__.__module__.startswith("sqlite"):
         try:
             cursor = dbapi_connection.cursor()
             cursor.execute("PRAGMA foreign_keys=ON")
